@@ -20,11 +20,42 @@
     const team = Array.isArray(content && content.team) ? content.team : [];
     // Empty discovery collections still display public landing sections.
     ensureManagedStyles();
+    syncServiceDestinations(services);
     updateHomeCards(services);
     renderPartners(content);
     renderTeam(content);
     renderDiscoveries(content);
     updateServicePage(services);
+  }
+
+  function syncServiceDestinations(services) {
+    const menus = document.querySelectorAll('#primary-navigation .dropdown-menu');
+    for (const [id, service] of Object.entries(services)) {
+      if (!/^[a-z0-9-]+$/.test(id)) continue;
+      const solution = service.category === 'Specialized Solution';
+      const href = '/services/' + id + '.html';
+      const menu = menus[solution ? 1 : 0];
+      if (menu) {
+        const existing = Array.from(menus).flatMap(m => Array.from(m.querySelectorAll('a'))).find(a => serviceFromHref(a.getAttribute('href'),services) === service);
+        const link = existing || document.createElement('a');
+        link.href=href; link.className='dropdown-item';
+        if (!existing || !link.textContent.includes(service.title)) link.textContent=service.title;
+        if (link.parentElement !== menu) menu.appendChild(link);
+      }
+      const grid = document.querySelector(solution ? '#solutions .projects' : '#core-services .core-services');
+      if (!grid) continue;
+      const existing = Array.from(document.querySelectorAll('#core-services a.core-service-item, #solutions a.project')).find(a=>serviceFromHref(a.getAttribute('href'),services)===service);
+      if (existing && existing.parentElement === grid) continue;
+      if (existing) existing.remove();
+      const card = document.createElement('a');
+      card.href=href; card.className=solution?'project':'core-service-item';
+      const copy=document.createElement('div');
+      const title=document.createElement('h3'); title.textContent=service.title;
+      const summary=document.createElement('p'); summary.textContent=service.summary;
+      const image=service.heroImage || firstImage(service);
+      if (image) {const img=document.createElement('img');img.src=image;img.alt=service.title;img.loading='lazy';card.appendChild(img);}
+      copy.append(title,summary);card.appendChild(copy);grid.appendChild(card);
+    }
   }
 
   function updateHomeCards(services) {
@@ -86,6 +117,7 @@
     setText('.service-page-hero h1', pageTitle);
     setText('.service-page-hero p', service.summary);
     setText('.service-panel h2 + p', service.description);
+    if (!hero && document.querySelector('main h1')) { setText('main h1',pageTitle); setText('main h1 + p',service.summary); const main=document.querySelector('main'); const detail=main.querySelector('h2'); if(detail && service.description){let node=main.querySelector('[data-managed-description]');if(!node){node=document.createElement('p');node.dataset.managedDescription='true';detail.after(node);}node.textContent=service.description;} }
     setText('.service-side-card h3', service.title);
     setText('.service-side-card p', service.sideSummary || service.summary);
 
