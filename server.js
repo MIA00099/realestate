@@ -125,6 +125,17 @@ const server = http.createServer(async (req, res) => {
       await hydrateContentFromSupabaseOnce();
     }
 
+    const dynamic = pathname.match(/^\/services\/([a-z0-9-]+)\.html$/);
+    if (dynamic && !fs.existsSync(path.join(ROOT,'services',dynamic[1]+'.html'))) {
+      const content = await getManagedContent();
+      if (!Object.hasOwn(content.services,dynamic[1])) return sendText(res,404,'Not found');
+      const template = fs.readFileSync(path.join(ROOT,'services','real-estate-consultation.html'),'utf8');
+      const service = content.services[dynamic[1]];
+      const safe = value => String(value || '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+      const html = renderServiceNavigation(template).replace(/<title>[\s\S]*?<\/title>/i,()=>'<title>'+safe(service.title)+' | MENU Real Estate Group</title>');
+      res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});
+      return res.end(req.method === 'HEAD' ? undefined : html);
+    }
     serveStatic(res, pathname, req.method === 'HEAD');
   } catch (error) {
     console.error(error);
@@ -295,6 +306,30 @@ async function handleApi(req, res, pathname) {
     return;
   }
 
+  if (pathname === '/api/services' && req.method === 'POST') {
+    if (!requirePermission(user, res, 'content:edit')) return;
+    const body = await readBody(req);
+    const content = await getManagedContent();
+    const service = {};
+    for (const field of ['title','category','summary','description','heroTitle','sideSummary']) {
+      const cleaned = ['title','category','summary','description'].includes(field)
+        ? cleanRequiredText(body[field], serviceFieldLabel(field), SERVICE_TEXT_LIMITS[field])
+        : cleanOptionalText(body[field], serviceFieldLabel(field), SERVICE_TEXT_LIMITS[field]);
+      if (cleaned.error) return sendJson(res, 400, {error:cleaned.error});
+      service[field] = cleaned.value;
+    }
+    if (!['Core Service','Specialized Solution'].includes(service.category)) return sendJson(res,400,{error:'Select Services or Solutions.'});
+    const base = service.title.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,80) || 'service';
+    let id = base, suffix = 2;
+    while (Object.hasOwn(content.services,id) || fs.existsSync(path.join(ROOT,'services',id+'.html'))) id = base+'-'+suffix++;
+    Object.assign(service,{id,page:'services/'+id+'.html',images:[],heroImage:'',updatedAt:new Date().toISOString(),updatedBy:user.username});
+    content.services[id]=service;
+    content.updatedAt=service.updatedAt;
+    await saveContent(content);
+    audit(user,'service:create',{serviceId:id});
+    return sendJson(res,201,{service});
+  }
+
   const serviceMatch = pathname.match(/^\/api\/services\/([^/]+)$/);
   if (serviceMatch && req.method === 'PUT') {
     const serviceId = serviceMatch[1];
@@ -325,6 +360,11 @@ async function handleApi(req, res, pathname) {
   if (collectionRoot && req.method === 'POST') {
     if (!requirePermission(user, res, 'content:edit')) return;
     await savePublicCollectionItem(res, user, collectionRoot[1], await readBody(req, 16000));
+    return;
+  }
+  if (collectionItem && req.method === 'PUT') {
+    if (!requirePermission(user,res,'content:edit')) return;
+    await savePublicCollectionItem(res,user,collectionItem[1],await readBody(req,16000),collectionItem[2]);
     return;
   }
   if (collectionItem && req.method === 'DELETE') {
@@ -558,7 +598,7 @@ async function deleteImage(res, user, serviceId, imageId) {
   sendJson(res, 200, { service });
 }
 
-async function savePublicCollectionItem(res, user, kind, body) {
+async function savePublicCollectionItem(res, user, kind, body, id = null) {
   const fields = kind === 'listings'
     ? { title: 120, location: 120, type: 40, image: 2048, price: 20 }
     : { title: 120, date: 80, description: 1000 };
@@ -580,11 +620,12 @@ async function savePublicCollectionItem(res, user, kind, body) {
   }
   const content = await getManagedContent();
   const items = Array.isArray(content[kind]) ? content[kind] : [];
-  const item = { id: crypto.randomUUID(), ...record };
-  content[kind] = [item, ...items];
+  if (id && !items.some(entry => entry.id === id)) return sendJson(res,404,{error:'Entry not found.'});
+  const item = { id: id || crypto.randomUUID(), ...record };
+  content[kind] = id ? items.map(entry => entry.id === id ? {...entry,...item} : entry) : [item, ...items];
   content.updatedAt = new Date().toISOString();
   await saveContent(content);
-  audit(user, kind + ':create', { id: item.id, title: item.title });
+  audit(user, kind + (id ? ':update' : ':create'), { id: item.id, title: item.title });
   sendJson(res, 201, { items: content[kind], updatedAt: content.updatedAt });
 }
 
@@ -832,8 +873,11 @@ async function getManagedContent() {
 }
 
 async function saveContent(content) {
+  if (supabaseEnabled()) {
+    await syncContentToSupabase(content);
+    if (!supabaseState.contentReady) throw Object.assign(new Error('Content could not be saved to Supabase. Please retry.'),{statusCode:503});
+  }
   writeJson(CONTENT_FILE, content);
-  await syncContentToSupabase(content);
 }
 
 async function saveUsers(users) {
