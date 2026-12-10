@@ -87,6 +87,15 @@ function bindEvents() {
     renderServiceList();
   });
 
+  const addServiceButton = document.createElement('button');
+  addServiceButton.type='button'; addServiceButton.className='btn btn-primary'; addServiceButton.textContent='Add service or solution';
+  $('#serviceList').before(addServiceButton);
+  addServiceButton.addEventListener('click', async () => {
+    if (!can('content:edit')) return;
+    if (state.dirty && !await confirmAction({title:'Discard unsaved edits?',message:'Start a new service?',confirmText:'Continue'})) return;
+    state.selectedServiceId=null; state.creatingService=true;
+    renderServiceEditor(); setSubpanel('details');
+  });
   $('#serviceForm').addEventListener('submit', saveService);
   $('#serviceForm').addEventListener('input', serviceFormChanged);
   $('#saveTopBtn').addEventListener('click', submitServiceForm);
@@ -424,6 +433,7 @@ function renderServiceList() {
         });
         if (!ok) return;
       }
+      state.creatingService = false;
       state.selectedServiceId = button.dataset.serviceId;
       state.dirty = false;
       renderServices();
@@ -452,7 +462,7 @@ function filteredServices() {
 }
 
 function renderServiceEditor() {
-  const service = currentService();
+  const service = state.creatingService ? {title:'',category:'Core Service',images:[]} : currentService();
   $('#serviceEmpty').hidden = Boolean(service);
   $('#serviceEditor').hidden = !service;
   if (!service) return;
@@ -464,6 +474,8 @@ function renderServiceEditor() {
   $('#selectedMeta').textContent = `${imageCount} ${imageCount === 1 ? 'image' : 'images'} - Last edited ${formatDate(service.updatedAt)}`;
   $('#serviceAvatar').textContent = initials(service.title || service.id);
   $('#previewServiceBtn').href = pageHref;
+  $('#previewServiceBtn').hidden = !!state.creatingService;
+  $('#saveTopBtn').textContent = state.creatingService ? 'Publish service' : 'Save changes';
 
   const form = $('#serviceForm');
   form.elements.title.value = service.title || '';
@@ -482,7 +494,7 @@ function renderServiceEditor() {
   $$('#serviceForm input, #serviceForm textarea, #saveTopBtn, #saveStickyBtn, #discardBtn').forEach(node => {
     node.disabled = !textAllowed;
   });
-  const imageAllowed = can('images:manage');
+  const imageAllowed = !state.creatingService && can('images:manage');
   $$('#uploadForm input, #uploadForm button, #imageList button').forEach(node => {
     node.disabled = !imageAllowed;
   });
@@ -584,7 +596,7 @@ function submitServiceForm() {
 async function saveService(event) {
   event.preventDefault();
   const service = currentService();
-  if (!service) return;
+  if (!service && !state.creatingService) return;
   const data = Object.fromEntries(new FormData($('#serviceForm')));
   const error = validateService(data);
   if (error) {
@@ -593,8 +605,10 @@ async function saveService(event) {
   }
   try {
     setBusy($('#saveTopBtn'), true, 'Saving...');
-    const response = await api(`/api/services/${service.id}`, { method: 'PUT', body: data });
-    state.content.services[service.id] = response.service;
+    const response = await api(state.creatingService ? '/api/services' : `/api/services/${encodeURIComponent(service.id)}`, { method: state.creatingService ? 'POST' : 'PUT', body: data });
+    state.creatingService = false;
+    state.selectedServiceId = response.service.id || service?.id;
+    state.content.services[state.selectedServiceId] = response.service;
     state.content.updatedAt = response.service.updatedAt;
     setDirty(false);
     await loadStatus();
@@ -967,7 +981,7 @@ function renderCollections() {
       <article class="partner-admin-card" data-entry-id="${escapeAttr(entry.id)}">
         <div class="partner-admin-copy"><strong>${escapeHtml(entry.title || '')}</strong>
         <span>${escapeHtml(kind === 'listings' ? (entry.location || 'Location not specified') : (entry.date || 'Date to be announced'))}</span></div>
-        <button class="btn btn-danger" data-remove-entry type="button">Remove</button>
+        <button class="btn btn-secondary" data-edit-entry type="button">Edit</button><button class="btn btn-danger" data-remove-entry type="button">Remove</button>
       </article>`).join('') || emptyHtml('Nothing published yet. Use the form to add the first entry.');
     $('#' + kind + 'Form input, #' + kind + 'Form select, #' + kind + 'Form textarea, #' + kind + 'Form button, #' + kind + 'AdminList button')
       .forEach(node => node.disabled = !can('content:edit'));
@@ -982,7 +996,9 @@ async function addCollectionEntry(event, kind) {
   const status = $('#' + kind + 'Status');
   try {
     setBusy(button, true, 'Publishing...');
-    const response = await api('/api/' + kind, { method: 'POST', body: values });
+    const id = form.dataset.editId;
+    const response = await api('/api/' + kind + (id ? '/' + encodeURIComponent(id) : ''), { method: id ? 'PUT' : 'POST', body: values });
+    delete form.dataset.editId;
     state.content[kind] = response.items || [];
     form.reset();
     renderCollections();
@@ -992,6 +1008,17 @@ async function addCollectionEntry(event, kind) {
 }
 
 async function removeCollectionEntry(event, kind) {
+  const edit = event.target.closest('[data-edit-entry]');
+  if (edit) {
+    const item = (state.content[kind] || []).find(entry => entry.id === edit.closest('[data-entry-id]')?.dataset.entryId);
+    if (!item) return;
+    const form = $('#' + kind + 'Form');
+    for (const field of Array.from(form.elements)) if (field.name && Object.hasOwn(item,field.name)) field.value = item[field.name] ?? '';
+    form.dataset.editId = item.id;
+    $('#' + kind + 'Status').textContent = 'Editing ' + item.title + '. Submit to save changes.';
+    form.scrollIntoView({block:'center'});
+    return;
+  }
   const button = event.target.closest('[data-remove-entry]');
   if (!button) return;
   const item = (state.content[kind] || []).find(entry => entry.id === button.closest('[data-entry-id]')?.dataset.entryId);
