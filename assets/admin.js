@@ -1000,12 +1000,30 @@ document.addEventListener('click',e=>{
   else {const p=propertyPhotos.splice(Number(b.dataset.photoRemove),1)[0];if(p?.file)URL.revokeObjectURL(p.url);}
   renderPropertyPhotos();
 });
+let eventPhotos=[], eventSaving=false;
+function renderEventPhotos(){
+  $('#eventGallery').innerHTML=eventPhotos.map((p,i)=>'<div class="property-preview"><img src="'+escapeAttr(p.url)+'" alt="Event photo '+(i+1)+'"><button type="button" data-event-cover="'+i+'">'+(i===0?'Cover':'Set cover')+'</button><button type="button" data-event-remove="'+i+'">Remove</button></div>').join('');
+}
+function resetEventPhotos(){eventPhotos.forEach(p=>{if(p.file)URL.revokeObjectURL(p.url);});eventPhotos=[];renderEventPhotos();}
+document.addEventListener('change',e=>{
+  if(e.target.id!=='eventFiles'||eventSaving)return;
+  const files=Array.from(e.target.files), error=files.map(validateImageFile).find(Boolean);
+  if(error||files.length+eventPhotos.length>5){$('#eventsStatus').textContent=error||'Maximum five photos.';e.target.value='';return;}
+  eventPhotos.push(...files.map(file=>({file,url:URL.createObjectURL(file)})));e.target.value='';renderEventPhotos();
+});
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-event-cover],[data-event-remove],#cancelEventEdit');if(!b||eventSaving)return;
+  if(b.id==='cancelEventEdit'){const f=$('#eventsForm');f.reset();delete f.dataset.editId;resetEventPhotos();$('#addEventsBtn').textContent='Publish event';return;}
+  if(b.hasAttribute('data-event-cover'))eventPhotos.unshift(...eventPhotos.splice(Number(b.dataset.eventCover),1));
+  else {const p=eventPhotos.splice(Number(b.dataset.eventRemove),1)[0];if(p?.file)URL.revokeObjectURL(p.url);}
+  renderEventPhotos();
+});
 function renderCollections() {
   for (const kind of ['listings', 'events']) {
     const entries = state.content[kind] || [];
     $('#' + kind + 'AdminList').innerHTML = entries.map(entry => `
       <article class="partner-admin-card" data-entry-id="${escapeAttr(entry.id)}">
-        ${kind === 'listings' ? `<div class="listing-photo">${typeof entry.image === 'string' && /^https:\/\/[^\s]+$/i.test(entry.image) ? `<img src="${escapeAttr(entry.image)}" alt="${escapeAttr(entry.title || 'Property')}" loading="lazy" referrerpolicy="no-referrer">` : ''}<span class="listing-photo-fallback">No photo available</span></div>` : ''}
+        ${(kind === 'listings' || entry.image) ? `<div class="listing-photo">${typeof entry.image === 'string' && /^https:\/\/[^\s]+$/i.test(entry.image) ? `<img src="${escapeAttr(entry.image)}" alt="${escapeAttr(entry.title || 'Property')}" loading="lazy" referrerpolicy="no-referrer">` : ''}<span class="listing-photo-fallback">No photo available</span></div>` : ''}
         <div class="partner-admin-copy"><strong>${escapeHtml(entry.title || '')}</strong>
         <span>${escapeHtml(kind === 'listings' ? (entry.location || 'Location not specified') : (entry.date || 'Date to be announced'))}</span></div>
         ${kind==='listings'?`<span class="property-status">${escapeHtml(propertyStatusLabel(entry.status))} · ${(entry.images?.length || (entry.image?1:0))} photos</span>`:''}
@@ -1027,7 +1045,9 @@ async function addCollectionEntry(event, kind) {
   const values = Object.fromEntries(new FormData(form).entries());
   const button = $('#add' + kind[0].toUpperCase() + kind.slice(1) + 'Btn');
   const status = $('#' + kind + 'Status');
+  if(kind==='events' && eventSaving)return;
   try {
+    if(kind==='events'){eventSaving=true;$('#eventFiles').disabled=true;setBusy(button,true,'Uploading photos...');for(const p of eventPhotos)if(p.file){const result=await api('/api/events/upload',{method:'POST',body:{fileName:p.file.name,dataUrl:await fileToDataUrl(p.file)}});URL.revokeObjectURL(p.url);p.url=result.src;delete p.file;}values.images=eventPhotos.map(p=>p.url);}
     if(kind==='listings'){
       if(propertySaving)return;
       propertySaving=true;
@@ -1043,15 +1063,16 @@ async function addCollectionEntry(event, kind) {
     delete form.dataset.editId;
     state.content[kind] = response.items || [];
     form.reset();
-    if(kind==='listings')resetPropertyPhotos();
+    if(kind==='listings')resetPropertyPhotos(); else resetEventPhotos();
     renderCollections();
     renderDashboard();
     status.textContent = id ? 'Changes saved successfully.' : 'Published successfully.';
   } catch (error) { status.textContent = error.message; }
-  finally { if(kind==='listings'){propertySaving=false;$('#propertyFiles').disabled=!can('content:edit');renderPropertyPhotos();} setBusy(button, false); button.textContent = form.dataset.editId ? 'Save changes' : (kind === 'listings' ? 'Publish property' : 'Publish event'); }
+  finally { if(kind==='events'){eventSaving=false;$('#eventFiles').disabled=!can('content:edit');renderEventPhotos();} if(kind==='listings'){propertySaving=false;$('#propertyFiles').disabled=!can('content:edit');renderPropertyPhotos();} setBusy(button, false); button.textContent = form.dataset.editId ? 'Save changes' : (kind === 'listings' ? 'Publish property' : 'Publish event'); }
 }
 
 async function removeCollectionEntry(event, kind) {
+  if(kind==='events' && eventSaving)return;
   const edit = event.target.closest('[data-edit-entry]');
   if (edit) {
     const item = (state.content[kind] || []).find(entry => entry.id === edit.closest('[data-entry-id]')?.dataset.entryId);
@@ -1059,6 +1080,7 @@ async function removeCollectionEntry(event, kind) {
     const form = $('#' + kind + 'Form');
     for (const field of Array.from(form.elements)) if (field.name && Object.hasOwn(item,field.name)) field.value = item[field.name] ?? '';
     if(kind==='listings'){if(propertySaving)return;resetPropertyPhotos();propertyPhotos=(item.images?.length?item.images:item.image?[item.image]:[]).map(url=>({url}));form.elements.status.value=item.status||'unconfirmed';renderPropertyPhotos();}
+    if(kind==='events'){resetEventPhotos();eventPhotos=(item.images?.length?item.images:item.image?[item.image]:[]).map(url=>({url}));form.elements.link.value=item.link||'';form.elements.linkLabel.value=item.linkLabel||'';renderEventPhotos();}
     form.dataset.editId = item.id;
     $('#add' + kind[0].toUpperCase() + kind.slice(1) + 'Btn').textContent = 'Save changes';
     $('#' + kind + 'Status').textContent = 'Editing ' + item.title + '. Submit to save changes.';
@@ -1075,7 +1097,7 @@ async function removeCollectionEntry(event, kind) {
     setBusy(button, true, 'Removing...');
     const response = await api('/api/' + kind + '/' + encodeURIComponent(item.id), { method: 'DELETE' });
     state.content[kind] = response.items || [];
-    if ($('#' + kind + 'Form').dataset.editId === item.id) { const form = $('#' + kind + 'Form'); delete form.dataset.editId; form.reset(); $('#add' + kind[0].toUpperCase() + kind.slice(1) + 'Btn').textContent = kind === 'listings' ? 'Publish property' : 'Publish event'; }
+    if ($('#' + kind + 'Form').dataset.editId === item.id) { const form = $('#' + kind + 'Form'); delete form.dataset.editId; form.reset(); if(kind==='events')resetEventPhotos(); $('#add' + kind[0].toUpperCase() + kind.slice(1) + 'Btn').textContent = kind === 'listings' ? 'Publish property' : 'Publish event'; }
     renderCollections();
     renderDashboard();
     $('#' + kind + 'Status').textContent = 'Removed successfully.';
