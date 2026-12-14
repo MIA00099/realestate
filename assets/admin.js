@@ -232,10 +232,10 @@ function renderShell() {
   $('#accountRoleLabel').textContent = role;
   $('#accountRoleBadge').textContent = role;
   $('#accountPermissionText').textContent = `${state.user?.permissions?.length || 0} permissions enabled.`;
-  $('[data-page="partners"]').forEach(button => button.hidden = !can('partners:manage'));
-  $('[data-page="team"]').forEach(button => button.hidden = !can('team:manage'));
-  $('[data-page="users"]').forEach(button => button.hidden = !can('users:manage'));
-  for (const kind of ['listings','events']) $('[data-page="'+kind+'"]').forEach(button => button.hidden = !can('content:edit'));
+  $$('[data-page="partners"]').forEach(button => button.hidden = !can('partners:manage'));
+  $$('[data-page="team"]').forEach(button => button.hidden = !can('team:manage'));
+  $$('[data-page="users"]').forEach(button => button.hidden = !can('users:manage'));
+  for (const kind of ['listings','events']) $$('[data-page="'+kind+'"]').forEach(button => button.hidden = !can('content:edit'));
   $$('[data-page="activity"]').forEach(button => button.hidden = !can('audit:view'));
 }
 
@@ -323,6 +323,7 @@ function renderDashboard() {
   $('#metricImages').textContent = imageCount;
   $('#metricReady').textContent = `${ready.length}/${services.length || 0}`;
   $('#metricUsers').textContent = activeUsers;
+  for (const [id,label,count] of [['metricListings','Published properties',(state.content.listings || []).length],['metricEvents','Published events',(state.content.events || []).length]]) { let node=document.getElementById(id); if(!node){node=document.createElement('div');node.id=id;node.style.marginTop='8px';$('#metricServices').parentElement.appendChild(node);}node.textContent=label+': '+count; }
 
   const percent = services.length ? Math.round((ready.length / services.length) * 100) : 0;
   $('#readyRing').style.setProperty('--score', percent);
@@ -362,17 +363,17 @@ function renderDashboard() {
 }
 
 function activityBars() {
-  const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const days = Array.from({length:7}, (_,i) => { const d=new Date(); d.setDate(d.getDate()-6+i); return d.toLocaleDateString('en-CA'); });
   const counts = new Array(7).fill(0);
   state.activity.forEach(record => {
     const date = new Date(record.at);
     if (!Number.isNaN(date.getTime())) {
-      const index = (date.getDay() + 6) % 7;
-      counts[index] += 1;
+      const index = days.indexOf(date.toLocaleDateString('en-CA'));
+      if (index >= 0) counts[index] += 1;
     }
   });
   const max = Math.max(1, ...counts);
-  return days.map((day, index) => ({ day, height: Math.max(14, Math.round((counts[index] / max) * 92)) }));
+  return days.map((day, index) => ({ day, height: Math.round((counts[index] / max) * 92) }));
 }
 
 function dashboardTasks(services) {
@@ -1002,6 +1003,7 @@ async function addCollectionEntry(event, kind) {
     state.content[kind] = response.items || [];
     form.reset();
     renderCollections();
+    renderDashboard();
     status.textContent = id ? 'Changes saved successfully.' : 'Published successfully.';
   } catch (error) { status.textContent = error.message; }
   finally { setBusy(button, false); button.textContent = form.dataset.editId ? 'Save changes' : (kind === 'listings' ? 'Publish property' : 'Publish event'); }
@@ -1030,7 +1032,10 @@ async function removeCollectionEntry(event, kind) {
     setBusy(button, true, 'Removing...');
     const response = await api('/api/' + kind + '/' + encodeURIComponent(item.id), { method: 'DELETE' });
     state.content[kind] = response.items || [];
+    if ($('#' + kind + 'Form').dataset.editId === item.id) { const form = $('#' + kind + 'Form'); delete form.dataset.editId; form.reset(); $('#add' + kind[0].toUpperCase() + kind.slice(1) + 'Btn').textContent = kind === 'listings' ? 'Publish property' : 'Publish event'; }
     renderCollections();
+    renderDashboard();
+    $('#' + kind + 'Status').textContent = 'Removed successfully.';
   } catch (error) { $('#' + kind + 'Status').textContent = error.message; }
   finally { setBusy(button, false); }
 }
