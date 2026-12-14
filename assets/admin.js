@@ -985,7 +985,12 @@ function renderCollections() {
         <span>${escapeHtml(kind === 'listings' ? (entry.location || 'Location not specified') : (entry.date || 'Date to be announced'))}</span></div>
         <div class="collection-actions"><button class="btn btn-secondary" data-edit-entry type="button">Edit</button><button class="btn btn-danger" data-remove-entry type="button">Remove</button></div>
       </article>`).join('') || emptyHtml('Nothing published yet. Use the form to add the first entry.');
-    $('#' + kind + 'Form input, #' + kind + 'Form select, #' + kind + 'Form textarea, #' + kind + 'Form button, #' + kind + 'AdminList button')
+    $$('#' + kind + 'AdminList .listing-photo img').forEach(img => {
+      const failed = () => { img.hidden = true; };
+      img.addEventListener('error', failed, {once:true});
+      if (img.complete && !img.naturalWidth) failed();
+    });
+    $$('#' + kind + 'Form input, #' + kind + 'Form select, #' + kind + 'Form textarea, #' + kind + 'Form button, #' + kind + 'AdminList button')
       .forEach(node => node.disabled = !can('content:edit'));
   }
 }
