@@ -981,7 +981,7 @@ function renderCollections() {
       <article class="partner-admin-card" data-entry-id="${escapeAttr(entry.id)}">
         <div class="partner-admin-copy"><strong>${escapeHtml(entry.title || '')}</strong>
         <span>${escapeHtml(kind === 'listings' ? (entry.location || 'Location not specified') : (entry.date || 'Date to be announced'))}</span></div>
-        <button class="btn btn-secondary" data-edit-entry type="button">Edit</button><button class="btn btn-danger" data-remove-entry type="button">Remove</button>
+        <div class="collection-actions"><button class="btn btn-secondary" data-edit-entry type="button">Edit</button><button class="btn btn-danger" data-remove-entry type="button">Remove</button></div>
       </article>`).join('') || emptyHtml('Nothing published yet. Use the form to add the first entry.');
     $('#' + kind + 'Form input, #' + kind + 'Form select, #' + kind + 'Form textarea, #' + kind + 'Form button, #' + kind + 'AdminList button')
       .forEach(node => node.disabled = !can('content:edit'));
@@ -1002,9 +1002,9 @@ async function addCollectionEntry(event, kind) {
     state.content[kind] = response.items || [];
     form.reset();
     renderCollections();
-    status.textContent = 'Published successfully.';
+    status.textContent = id ? 'Changes saved successfully.' : 'Published successfully.';
   } catch (error) { status.textContent = error.message; }
-  finally { setBusy(button, false); }
+  finally { setBusy(button, false); button.textContent = form.dataset.editId ? 'Save changes' : (kind === 'listings' ? 'Publish property' : 'Publish event'); }
 }
 
 async function removeCollectionEntry(event, kind) {
@@ -1015,6 +1015,7 @@ async function removeCollectionEntry(event, kind) {
     const form = $('#' + kind + 'Form');
     for (const field of Array.from(form.elements)) if (field.name && Object.hasOwn(item,field.name)) field.value = item[field.name] ?? '';
     form.dataset.editId = item.id;
+    $('#add' + kind[0].toUpperCase() + kind.slice(1) + 'Btn').textContent = 'Save changes';
     $('#' + kind + 'Status').textContent = 'Editing ' + item.title + '. Submit to save changes.';
     form.scrollIntoView({block:'center'});
     return;
