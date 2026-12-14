@@ -980,6 +980,7 @@ function renderCollections() {
     const entries = state.content[kind] || [];
     $('#' + kind + 'AdminList').innerHTML = entries.map(entry => `
       <article class="partner-admin-card" data-entry-id="${escapeAttr(entry.id)}">
+        ${kind === 'listings' ? `<div class="listing-photo">${typeof entry.image === 'string' && /^https:\/\/[^\s]+$/i.test(entry.image) ? `<img src="${escapeAttr(entry.image)}" alt="${escapeAttr(entry.title || 'Property')}" loading="lazy" referrerpolicy="no-referrer">` : ''}<span class="listing-photo-fallback">No photo available</span></div>` : ''}
         <div class="partner-admin-copy"><strong>${escapeHtml(entry.title || '')}</strong>
         <span>${escapeHtml(kind === 'listings' ? (entry.location || 'Location not specified') : (entry.date || 'Date to be announced'))}</span></div>
         <div class="collection-actions"><button class="btn btn-secondary" data-edit-entry type="button">Edit</button><button class="btn btn-danger" data-remove-entry type="button">Remove</button></div>
