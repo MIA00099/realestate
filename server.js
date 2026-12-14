@@ -355,16 +355,23 @@ async function handleApi(req, res, pathname) {
     return;
   }
 
+  if (pathname === '/api/listings/upload' && req.method === 'POST') {
+    if (!requirePermission(user,res,'content:edit')) return;
+    if (!requirePermission(user,res,'images:manage')) return;
+    const image = await storeUploadedImage(res,'property',await readBody(req,18*1024*1024));
+    if (image) sendJson(res,201,{src:image.src});
+    return;
+  }
   const collectionRoot = pathname.match(/^\/api\/(listings|events)$/);
   const collectionItem = pathname.match(/^\/api\/(listings|events)\/([a-f0-9-]{36})$/);
   if (collectionRoot && req.method === 'POST') {
     if (!requirePermission(user, res, 'content:edit')) return;
-    await savePublicCollectionItem(res, user, collectionRoot[1], await readBody(req, 16000));
+    await savePublicCollectionItem(res, user, collectionRoot[1], await readBody(req, 32000));
     return;
   }
   if (collectionItem && req.method === 'PUT') {
     if (!requirePermission(user,res,'content:edit')) return;
-    await savePublicCollectionItem(res,user,collectionItem[1],await readBody(req,16000),collectionItem[2]);
+    await savePublicCollectionItem(res,user,collectionItem[1],await readBody(req,32000),collectionItem[2]);
     return;
   }
   if (collectionItem && req.method === 'DELETE') {
@@ -599,6 +606,10 @@ async function deleteImage(res, user, serviceId, imageId) {
 }
 
 async function savePublicCollectionItem(res, user, kind, body, id = null) {
+  const content = await getManagedContent();
+  const items = Array.isArray(content[kind]) ? content[kind] : [];
+  const previous = id ? items.find(entry => entry.id === id) : null;
+  if (id && !previous) return sendJson(res,404,{error:'Entry not found.'});
   const fields = kind === 'listings'
     ? { title: 120, location: 120, type: 40, image: 2048, price: 20 }
     : { title: 120, date: 80, description: 1000 };
@@ -610,17 +621,18 @@ async function savePublicCollectionItem(res, user, kind, body, id = null) {
   }
   if (!record.title) return sendJson(res, 400, { error: 'Title is required.' });
   if (kind === 'listings') {
-    if (!record.image || !/^https:\/\/[^\s]+$/i.test(record.image))
-      return sendJson(res, 400, { error: 'A valid HTTPS property image URL is required.' });
+    const images = body.images === undefined ? (record.image ? [record.image] : previous?.images || (previous?.image ? [previous.image] : [])) : body.images;
+    if (!Array.isArray(images) || images.length < 1 || images.length > 10 || images.some(v=>typeof v !== 'string' || v.length > 2048 || !/^https:\/\/[^\s]+$/i.test(v))) return sendJson(res,400,{error:'Provide 1–10 valid HTTPS photos.'});
+    record.images = [...new Set(images)];
+    record.image = record.images[0];
+    record.status = body.status ?? previous?.status ?? 'unconfirmed';
+    if (!['unconfirmed','for-sale','sold','reserved','for-rent','rented'].includes(record.status)) return sendJson(res,400,{error:'Invalid property status.'});
     if (!['house','land','commercial','apartment','other'].includes(record.type))
       return sendJson(res, 400, { error: 'Select a property type.' });
     if (record.price && (!/^\d+$/.test(record.price) || Number(record.price) > 1e15))
       return sendJson(res, 400, { error: 'Enter a valid RWF price, or leave it blank.' });
     record.price = record.price ? Number(record.price) : 0;
   }
-  const content = await getManagedContent();
-  const items = Array.isArray(content[kind]) ? content[kind] : [];
-  if (id && !items.some(entry => entry.id === id)) return sendJson(res,404,{error:'Entry not found.'});
   const item = { id: id || crypto.randomUUID(), ...record };
   content[kind] = id ? items.map(entry => entry.id === id ? {...entry,...item} : entry) : [item, ...items];
   content.updatedAt = new Date().toISOString();
