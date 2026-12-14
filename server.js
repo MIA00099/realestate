@@ -355,10 +355,10 @@ async function handleApi(req, res, pathname) {
     return;
   }
 
-  if (pathname === '/api/listings/upload' && req.method === 'POST') {
+  if ((pathname === '/api/listings/upload' || pathname === '/api/events/upload') && req.method === 'POST') {
     if (!requirePermission(user,res,'content:edit')) return;
     if (!requirePermission(user,res,'images:manage')) return;
-    const image = await storeUploadedImage(res,'property',await readBody(req,18*1024*1024));
+    const image = await storeUploadedImage(res,pathname.includes('/events/')?'event':'property',await readBody(req,18*1024*1024));
     if (image) sendJson(res,201,{src:image.src});
     return;
   }
@@ -632,6 +632,16 @@ async function savePublicCollectionItem(res, user, kind, body, id = null) {
     if (record.price && (!/^\d+$/.test(record.price) || Number(record.price) > 1e15))
       return sendJson(res, 400, { error: 'Enter a valid RWF price, or leave it blank.' });
     record.price = record.price ? Number(record.price) : 0;
+  }
+  if (kind === 'events') {
+    const images = body.images ?? previous?.images ?? (previous?.image ? [previous.image] : []);
+    if (!Array.isArray(images) || images.length > 5 || images.some(v=>typeof v !== 'string' || v.length > 2048 || !/^https:\/\/[^\s]+$/i.test(v))) return sendJson(res,400,{error:'Provide up to five valid HTTPS photos.'});
+    record.images = [...new Set(images)]; record.image = record.images[0] || '';
+    record.link = typeof body.link === 'string' ? body.link.trim() : previous?.link || '';
+    record.linkLabel = typeof body.linkLabel === 'string' ? body.linkLabel.trim() : previous?.linkLabel || '';
+    if (record.link && (record.link.length > 2048 || !/^https:\/\/[^\s]+$/i.test(record.link))) return sendJson(res,400,{error:'Enter a valid HTTPS destination.'});
+    if (record.linkLabel.length > 60) return sendJson(res,400,{error:'Link label is too long.'});
+    if (!record.description && !previous) return sendJson(res,400,{error:'Description is required.'});
   }
   const item = { id: id || crypto.randomUUID(), ...record };
   content[kind] = id ? items.map(entry => entry.id === id ? {...entry,...item} : entry) : [item, ...items];

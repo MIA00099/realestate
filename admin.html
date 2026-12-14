@@ -237,6 +237,7 @@
               <label class="field"><span>Event title</span><input name="title" maxlength="120" required></label>
               <label class="field"><span>Date and time (optional)</span><input name="date" maxlength="80" placeholder="e.g. 15 Nov 2026, 2:00 PM CAT"></label>
               <label class="field"><span>Description</span><textarea name="description" maxlength="1000" rows="5"></textarea></label>
+              <label class="field"><span>Event photos (maximum 5)</span><input id="eventFiles" type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple></label><div id="eventGallery"></div><label class="field"><span>Destination link (optional)</span><input name="link" type="url" maxlength="2048" placeholder="https://..."></label><label class="field"><span>Link button text</span><input name="linkLabel" maxlength="60" placeholder="Register Now"></label><button type="button" id="cancelEventEdit" class="btn btn-secondary">Clear / cancel</button>
               <button id="addEventsBtn" class="btn btn-primary" type="submit">Publish event</button><p id="eventsStatus" class="form-status" role="status"></p>
             </form></article><article class="card pad"><h3>Published events</h3><div id="eventsAdminList" class="partner-admin-list"></div></article>
           </div>

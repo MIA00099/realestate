@@ -343,10 +343,14 @@
       render();
     }
     if (eventGrid) eventGrid.innerHTML = events.filter(e => e && e.title).map(function(item) {
-      return '<article class="menu-property-card"><div class="menu-property-info"><h3>' + escapeHtml(item.title) + '</h3>' +
+      const photos=(Array.isArray(item.images)&&item.images.length?item.images:[item.image]).filter(url=>typeof url==='string'&&/^https:\/\/[^\s]+$/i.test(url)).slice(0,5);
+      const gallery=photos.length?'<div class="event-gallery"><img loading="lazy" style="width:100%;aspect-ratio:16/9;object-fit:cover" src="'+escapeAttr(photos[0])+'" alt="'+escapeAttr(item.title)+'"><div style="display:flex;gap:6px;overflow-x:auto;padding:8px">'+photos.map((url,i)=>'<button type="button" data-event-photo="'+escapeAttr(url)+'" aria-label="View photo '+(i+1)+'"><img style="width:54px;height:42px;object-fit:cover" src="'+escapeAttr(url)+'" alt=""></button>').join('')+'</div></div>':'';
+      const link=typeof item.link==='string'&&/^https:\/\/[^\s]+$/i.test(item.link)?'<a class="btn btn-primary" target="_blank" rel="noopener noreferrer" href="'+escapeAttr(item.link)+'">'+escapeHtml(item.linkLabel||'Learn More')+'</a>':'<a class="btn btn-primary" href="#contact">Ask About Event</a>';
+      return '<article class="menu-property-card">'+gallery+'<div class="menu-property-info"><h3>' + escapeHtml(item.title) + '</h3>' +
         '<p>' + escapeHtml(item.date || 'Date to be announced') + '</p><p>' + escapeHtml(item.description || '') + '</p>' +
-        '<a class="btn btn-primary" href="#contact">Ask About Event</a></div></article>';
+        link+'</div></article>';
     }).join('') || '<p class="menu-empty">Upcoming events will be announced here. Contact us to learn about the next webinar.</p>';
+    if(eventGrid)eventGrid.addEventListener('click',e=>{const b=e.target.closest('[data-event-photo]');if(b)b.closest('.event-gallery').querySelector('img').src=b.dataset.eventPhoto;});
   }
 
   function renderPartners(content) {
