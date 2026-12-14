@@ -329,12 +329,15 @@
         listGrid.innerHTML = visible.map(function(item) {
           const price = Number(item.price);
           const priceText = Number.isFinite(price) && price > 0 ? 'RWF ' + new Intl.NumberFormat('en-RW').format(price) : 'Contact for price';
-          return '<article class="menu-property-card"><img loading="lazy" src="' + escapeAttr(item.image) + '" alt="' + escapeAttr(item.title) + '">' +
+          const photos=(Array.isArray(item.images)&&item.images.length?item.images:[item.image]).filter(Boolean);
+          const status=({'for-sale':'For Sale',sold:'Sold',reserved:'Reserved','for-rent':'For Rent',rented:'Rented'})[item.status]||'Availability unconfirmed';
+          return '<article class="menu-property-card"><div class="property-gallery"><img loading="lazy" src="' + escapeAttr(photos[0]) + '" alt="' + escapeAttr(item.title) + '"><div class="property-gallery-thumbs">'+photos.map((url,i)=>'<button type="button" data-property-photo="'+escapeAttr(url)+'" aria-label="View photo '+(i+1)+'"><img loading="lazy" src="'+escapeAttr(url)+'" alt=""></button>').join('')+'</div></div><p class="property-availability">'+escapeHtml(status)+'</p>' +
             '<div class="menu-property-info"><p class="menu-property-price">' + priceText + '</p><h3>' + escapeHtml(item.title) + '</h3>' +
             '<p>' + escapeHtml(item.location || 'Rwanda') + '</p><p>' + escapeHtml(item.type || 'Property') + '</p>' +
             '<a class="btn btn-primary" href="#contact">Request Details</a></div></article>';
         }).join('') || '<p class="menu-empty">No matching properties are published yet. Contact us to discuss available opportunities.</p>';
       };
+      listGrid.addEventListener('click',e=>{const b=e.target.closest('[data-property-photo]');if(b)b.closest('.property-gallery').querySelector('img').src=b.dataset.propertyPhoto;});
       if (search) search.addEventListener('input', render);
       if (filter) filter.addEventListener('change', render);
       render();
